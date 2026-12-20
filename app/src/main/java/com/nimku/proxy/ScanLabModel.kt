@@ -36,7 +36,7 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dropFailed() {
         if (busy) return
-        rows.removeAll { !it.result.ok && !it.result.timedOut }
+        rows.removeAll { !it.result.ok && !it.result.inconclusive }
         val retained = rows.mapTo(hashSetOf()) { it.link }
         selected.keys.toList().filterNot { it in retained }.forEach { selected.remove(it) }
     }

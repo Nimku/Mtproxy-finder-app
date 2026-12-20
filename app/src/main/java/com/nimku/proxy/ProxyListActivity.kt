@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -61,7 +63,13 @@ class ProxyListActivity : AppCompatActivity() {
     private var maxPing by mutableIntStateOf(Int.MAX_VALUE)
     private var filterMenu by mutableStateOf(false)
     private var showInvite by mutableStateOf(false)
-    private var favoriteVersion by mutableIntStateOf(0)
+
+    private val favoriteState = FavoriteState(this)
+
+    override fun onResume() {
+        super.onResume()
+        favoriteState.refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,25 +77,30 @@ class ProxyListActivity : AppCompatActivity() {
         sourceName =
             intent.getStringExtra(MainActivity.EXTRA_SOURCE_NAME)
                 ?: getString(R.string.scan_default_source)
-        proxies = readProxies()
-        setContent { MtproxyFinderTheme { ProxyListScreen() } }
+        val token = intent.getStringExtra(RESULT_TOKEN) ?: return finish()
+        lifecycleScope.launch {
+            try {
+                proxies = withContext(Dispatchers.IO) { snapshots().load(token) }
+                setContent { MtproxyFinderTheme { ProxyListScreen() } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(this@ProxyListActivity, R.string.scan_error, Toast.LENGTH_LONG).show()
+                finish()
+            }
+        }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun readProxies(): List<ProxyWithPing> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getSerializableExtra(MainActivity.EXTRA_PROXIES, ArrayList::class.java)
-                as? List<ProxyWithPing> ?: emptyList()
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getSerializableExtra(MainActivity.EXTRA_PROXIES) as? ArrayList<ProxyWithPing>
-                ?: emptyList()
+    override fun onDestroy() {
+        if (isFinishing) intent.getStringExtra(RESULT_TOKEN)?.let { token ->
+            runCatching { snapshots().remove(token) }
         }
+        super.onDestroy()
+    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun ProxyListScreen() {
-        favoriteVersion
         val filtered =
             if (maxPing == Int.MAX_VALUE) proxies else proxies.filter { it.pingMs in 1..maxPing }
         Scaffold(
@@ -179,14 +192,13 @@ class ProxyListActivity : AppCompatActivity() {
                     items(filtered, key = ProxyWithPing::url) { proxy ->
                         ProxyResultCard(
                             proxy = proxy,
-                            favorite = ProxyCache.isFavorite(this@ProxyListActivity, proxy.url),
+                            favorite = proxy.url in favoriteState.urls,
                             onConnect = { connect(proxy.url) },
                             onToggleFavorite = {
-                                ProxyCache.toggleFavorite(this@ProxyListActivity, proxy.url)
-                                favoriteVersion++
+                                favoriteState.toggle(proxy.url)
                             },
                             onCopy = {
-                                copyToClipboard(proxy.url)
+                                if (copyToClipboard(proxy.url))
                                 Toast.makeText(
                                         this@ProxyListActivity,
                                         R.string.proxy_copied,
@@ -240,7 +252,7 @@ class ProxyListActivity : AppCompatActivity() {
 
     private fun copyTop(list: List<ProxyWithPing>) {
         val top = list.take(10)
-        copyToClipboard(formatWithFooter(top))
+        if (top.isEmpty() || !copyToClipboard(formatWithFooter(top))) return
         Toast.makeText(
                 this,
                 getString(R.string.list_copied_count, top.size),
@@ -251,7 +263,7 @@ class ProxyListActivity : AppCompatActivity() {
 
     private fun copyAll(list: List<ProxyWithPing>) {
         if (list.isEmpty()) return
-        copyToClipboard(formatWithFooter(list))
+        if (!copyToClipboard(formatWithFooter(list))) return
         Toast.makeText(
                 this,
                 getString(R.string.list_copied_count, list.size),
@@ -284,9 +296,15 @@ class ProxyListActivity : AppCompatActivity() {
         return "$body\n\nNimku Proxy — https://github.com/${BuildConfig.GITHUB_REPO}"
     }
 
-    private fun copyToClipboard(text: String) {
-        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Nimku Proxy", text))
+    private fun copyToClipboard(text: String): Boolean {
+        val copied = runCatching {
+            val value = clipboardBatch(sequenceOf(text)) ?: return@runCatching false
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Nimku Proxy", value))
+            true
+        }.getOrDefault(false)
+        if (!copied) Toast.makeText(this, R.string.lab_copy_failed, Toast.LENGTH_LONG).show()
+        return copied
     }
 
     @Composable

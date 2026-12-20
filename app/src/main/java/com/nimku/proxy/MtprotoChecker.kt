@@ -57,8 +57,11 @@ object MtprotoChecker {
         val tcpMs: Int? = null,
         val transport: Mode? = null,
         val timedOut: Boolean = false,
-        val retried: Boolean = false
-    )
+        val retried: Boolean = false,
+        val networkUnavailable: Boolean = false
+    ) {
+        val inconclusive: Boolean get() = timedOut || networkUnavailable
+    }
 
     suspend fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
         val parsed = parseProxy(url) ?: return CheckResult(false, -1, "bad_url")
@@ -101,7 +104,8 @@ object MtprotoChecker {
             CheckResult(true, elapsed, tcpMs = tcp, transport = mode.takeUnless { tcpOnly })
         } catch (e: Exception) {
             CheckResult(false, -1, e.message ?: "unavailable", tcp, mode.takeUnless { tcpOnly },
-                timedOut = e is java.net.SocketTimeoutException)
+                timedOut = e is java.net.SocketTimeoutException,
+                networkUnavailable = e is java.net.UnknownHostException || e is java.net.NoRouteToHostException)
         }
     }
 

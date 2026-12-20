@@ -22,6 +22,26 @@ class TimeoutRecoveryTest {
         }
     }
 
+    @Test fun dnsFailureDuringRetryDoesNotReuseTcpTimingOrCountAsDead() = runTest {
+        var calls = 0
+        val result = TimeoutRecovery.probe(900, 1500) { _, _ ->
+            if (++calls == 1) timeout else CheckResult(false, -1, networkUnavailable = true)
+        }
+        assertTrue(result.inconclusive && result.retried)
+        assertNull(result.tcpMs)
+        assertFalse(ProxyObservation("test", result.ok, result.rttMs, result.inconclusive).confirmedFailure)
+    }
+
+    @Test fun definitiveFailureAfterTimeoutUsesOnlySecondAttempt() = runTest {
+        var calls = 0
+        val result = TimeoutRecovery.probe(900, 1500) { _, _ ->
+            if (++calls == 1) timeout else CheckResult(false, -1, "refused")
+        }
+        assertFalse(result.inconclusive)
+        assertNull(result.tcpMs)
+        assertTrue(ProxyObservation("test", result.ok, result.rttMs, result.inconclusive).confirmedFailure)
+    }
+
     @Test fun highLatencyDoesNotTriggerRetry() = runTest {
         for (ms in listOf(1000, 6000, 8000, 9999)) {
             var calls = 0

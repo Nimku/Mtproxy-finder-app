@@ -110,6 +110,7 @@ fun ScanLab(model: ScanLabModel, back: () -> Unit) {
                             if (row.probe != Probe.TCP) Text("MTProto  " +
                                 (if (result.ok) "${result.rttMs} ms" else "—") + "  " + result.transport?.name.orEmpty())
                             when {
+                                result.networkUnavailable -> Text(stringResource(R.string.lab_network_unavailable))
                                 result.timedOut -> Text(stringResource(R.string.lab_timeout))
                                 !result.ok -> Text(stringResource(R.string.lab_failed), color = MaterialTheme.colorScheme.error)
                                 result.retried -> Text(stringResource(R.string.lab_recovered))

@@ -22,5 +22,6 @@
     <string name="lab_copy_failed">複製失敗，請減少選取的連結。</string>
     <string name="lab_timeout">兩次嘗試均逾時，狀態未知。</string>
     <string name="lab_recovered">重試後收到回應</string>
-    <string name="scan_inconclusive">部分代理兩次測試逾時，可用性未知。</string>
+    <string name="scan_inconclusive">部分代理無法驗證。請在網路穩定後重試。</string>
+    <string name="lab_network_unavailable">網路或 DNS 無法使用，代理狀態未知。</string>
 </resources>

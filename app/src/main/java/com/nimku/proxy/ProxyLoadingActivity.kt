@@ -62,6 +62,13 @@ class ProxyLoadingActivity : AppCompatActivity() {
 
     private var uiState by mutableStateOf(ScanUiState())
 
+    private val favoriteState = FavoriteState(this)
+
+    override fun onResume() {
+        super.onResume()
+        favoriteState.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mode = intent.getStringExtra(MainActivity.EXTRA_MODE) ?: MainActivity.MODE_MEGA
@@ -197,11 +204,10 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     items(uiState.found, key = ProxyWithPing::url) { proxy ->
                         ProxyResultCard(
                             proxy = proxy,
-                            favorite = ProxyCache.isFavorite(this@ProxyLoadingActivity, proxy.url),
+                            favorite = proxy.url in favoriteState.urls,
                             onConnect = { connect(proxy.url) },
                             onToggleFavorite = {
-                                ProxyCache.toggleFavorite(this@ProxyLoadingActivity, proxy.url)
-                                uiState = uiState.copy(found = uiState.found.toList())
+                                favoriteState.toggle(proxy.url)
                             },
                         )
                     }
@@ -323,7 +329,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                                 result.proxies
                             }
                         }
-                    if (raw.isEmpty() && priorityResults.isEmpty() && observations.none { it.timedOut }) {
+                    if (raw.isEmpty() && priorityResults.isEmpty() && observations.none { it.inconclusive }) {
                         updateState(
                             error = getString(R.string.scan_no_addresses),
                             finished = true,
@@ -367,7 +373,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                         )
                     InsightsStore.record(this@ProxyLoadingActivity, observations, sourceHits)
                     val allWorking = priorityResults + working
-                    val uncertain = allWorking.isEmpty() && observations.any { it.timedOut }
+                    val uncertain = allWorking.isEmpty() && observations.any { it.inconclusive }
                     if (allWorking.isNotEmpty()) {
                         val effective =
                             if (settings.mode == NetworkProfileMode.MOBILE)
@@ -418,6 +424,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
         inconclusive: Boolean = false,
     ) {
         runOnUiThread {
+            if (uiState.finished || (!finished && scanJob?.isCancelled == true)) return@runOnUiThread
             uiState =
                 uiState.copy(
                     message = message,
@@ -432,16 +439,16 @@ class ProxyLoadingActivity : AppCompatActivity() {
         }
     }
 
+    private val liveUrls = hashSetOf<String>()
+    private val liveOrder = compareBy<ProxyWithPing>({ it.priorityRank }, { it.pingMs }, { it.url })
+
     private fun addLiveResult(proxy: ProxyWithPing) {
         runOnUiThread {
-            if (uiState.found.any { it.url == proxy.url }) return@runOnUiThread
-            uiState =
-                uiState.copy(
-                    found =
-                        (uiState.found + proxy).sortedWith(
-                            compareBy({ it.priorityRank }, { it.pingMs })
-                        )
-                )
+            if (!liveUrls.add(proxy.url)) return@runOnUiThread
+            val next = uiState.found.toMutableList()
+            val position = next.binarySearch(proxy, liveOrder)
+            next.add(if (position < 0) -position - 1 else position, proxy)
+            uiState = uiState.copy(found = next)
         }
     }
 
@@ -457,22 +464,16 @@ class ProxyLoadingActivity : AppCompatActivity() {
 
     private fun cancelOrClose() {
         if (!uiState.finished) {
-            scanJob?.cancel()
             updateState(
                 message = getString(R.string.scan_stopping),
                 phase = getString(R.string.scan_finishing),
             )
+            scanJob?.cancel()
         } else finish()
     }
 
     private fun openFullResults() {
-        if (uiState.found.isEmpty()) return
-        startActivity(
-            Intent(this, ProxyListActivity::class.java).apply {
-                putExtra(MainActivity.EXTRA_PROXIES, ArrayList(uiState.found))
-                putExtra(MainActivity.EXTRA_SOURCE_NAME, sourceName)
-            }
-        )
+        showResults(uiState.found, sourceName)
     }
 
     private fun connect(url: String) {

@@ -22,5 +22,6 @@
     <string name="lab_copy_failed">کپی انجام نشد. تعداد کمتری لینک انتخاب کنید.</string>
     <string name="lab_timeout">پس از دو تلاش پاسخی نرسید. وضعیت نامشخص است.</string>
     <string name="lab_recovered">در تلاش دوم پاسخ داد</string>
-    <string name="scan_inconclusive">برخی پروکسی‌ها پس از دو تلاش پاسخی ندادند. وضعیت آن‌ها نامشخص است.</string>
+    <string name="scan_inconclusive">وضعیت برخی پروکسی‌ها مشخص نشد. پس از پایدار شدن اتصال دوباره تلاش کنید.</string>
+    <string name="lab_network_unavailable">اتصال شبکه یا پاسخ DNS در دسترس نبود. وضعیت پروکسی نامشخص است.</string>
 </resources>

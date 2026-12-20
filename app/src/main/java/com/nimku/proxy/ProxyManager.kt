@@ -324,7 +324,7 @@ object ProxyManager {
                                 } catch (_: Exception) {
                                     MtprotoChecker.CheckResult(false, -1, "error")
                                 }
-                            onChecked(ProxyObservation(url, result.ok, result.rttMs, result.timedOut))
+                            onChecked(ProxyObservation(url, result.ok, result.rttMs, result.inconclusive))
                             if (result.ok && result.rttMs > 0) {
                                 ProxyWithPing(
                                     url = url,
@@ -375,7 +375,7 @@ object ProxyManager {
                                 if (index >= total) break
                                 val proxyUrl = proxies[index]
 
-                                var timedOut = false
+                                var inconclusive = false
                                 val item =
                                     if (proxyUrl.contains("socks?", ignoreCase = true)) {
                                         null
@@ -392,7 +392,7 @@ object ProxyManager {
                                             } catch (_: Exception) {
                                                 MtprotoChecker.CheckResult(false, -1, "error")
                                             }
-                                        timedOut = result.timedOut
+                                        inconclusive = result.inconclusive
                                         if (result.ok && result.rttMs > 0) {
                                             ProxyWithPing(
                                                 url = proxyUrl,
@@ -416,7 +416,7 @@ object ProxyManager {
                                         url = proxyUrl,
                                         ok = item != null,
                                         pingMs = item?.pingMs ?: -1,
-                                        timedOut = timedOut,
+                                        inconclusive = inconclusive,
                                     )
                                 )
                                 if (item != null || processedCount == total || processedCount % 8 == 0) {

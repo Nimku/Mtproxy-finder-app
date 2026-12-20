@@ -25,7 +25,7 @@ internal object TimeoutRecovery {
         val second = bounded(RETRY_MS, RETRY_MS)
         return second.copy(
             retried = true,
-            tcpMs = second.tcpMs ?: first.tcpMs,
+            tcpMs = second.tcpMs ?: first.tcpMs.takeIf { second.timedOut },
             transport = second.transport ?: first.transport,
         )
     }
