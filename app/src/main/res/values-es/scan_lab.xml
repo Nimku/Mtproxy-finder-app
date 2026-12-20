@@ -19,4 +19,5 @@
     <string name="lab_open">Abrir</string>
     <string name="lab_error">Escaneo interrumpido. Reintenta.</string>
     <string name="lab_no_app">No hay aplicación compatible.</string>
+    <string name="lab_copy_failed">No se pudo copiar. Selecciona menos enlaces.</string>
 </resources>

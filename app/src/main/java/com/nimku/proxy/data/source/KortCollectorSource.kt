@@ -1,5 +1,6 @@
 package com.nimku.proxy.data.source
 
+import com.nimku.proxy.domain.model.secretKey
 import com.nimku.proxy.data.remote.HttpSupport
 import com.nimku.proxy.domain.model.RawProxyEntry
 import com.nimku.proxy.domain.model.SourceKind
@@ -146,7 +147,7 @@ class KortCollectorSource(
                     verificationMethod = method,
                     probeResistant = record.probeResistant
                 )
-                result.putIfAbsent("${host.lowercase(Locale.US)}:$port:${secret.lowercase(Locale.US)}", entry)
+                result.putIfAbsent("${host.lowercase(Locale.US)}:$port:${secretKey(secret)}", entry)
             }
             return result.values.toList()
         }

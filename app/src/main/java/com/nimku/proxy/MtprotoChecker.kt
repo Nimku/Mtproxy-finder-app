@@ -1,5 +1,9 @@
 package com.nimku.proxy
 
+import com.nimku.proxy.data.remote.SafeUrlPolicy
+import com.nimku.proxy.domain.parser.ProxyParser
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -56,7 +60,7 @@ object MtprotoChecker {
 
     fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
         val parsed = parseProxy(url) ?: return CheckResult(false, -1, "bad_url")
-        return check(parsed.host, parsed.port, parsed.secret, connectTimeoutMs, responseTimeoutMs)
+        return measure(parsed, connectTimeoutMs, responseTimeoutMs, tcpOnly = false, publicOnly = true)
     }
 
     fun check(
@@ -69,7 +73,18 @@ object MtprotoChecker {
         return measure(ParsedProxy(host, port, secret), connectTimeoutMs, responseTimeoutMs, false)
     }
 
-    fun measure(proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean): CheckResult {
+    // Called on Dispatchers.IO. Closing the socket interrupts a pending connect or read.
+    suspend fun measurePublic(proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean): CheckResult =
+        suspendCancellableCoroutine { continuation ->
+            continuation.resume(measure(proxy, connectMs, responseMs, tcpOnly, publicOnly = true) { socket ->
+                continuation.invokeOnCancellation { runCatching { socket.close() } }
+            })
+        }
+
+    internal fun measure(
+        proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean,
+        publicOnly: Boolean = false, onSocket: (Socket) -> Unit = {}
+    ): CheckResult {
         val mode = when {
             proxy.secret.isFakeTls -> Mode.FAKETLS
             proxy.secret.plain -> Mode.ABRIDGED
@@ -78,7 +93,7 @@ object MtprotoChecker {
         var tcp: Int? = null
         return try {
             val elapsed = checkOnce(proxy.host, proxy.port, proxy.secret, mode, 2,
-                connectMs, responseMs, tcpOnly) { tcp = it }
+                connectMs, responseMs, tcpOnly, publicOnly, onSocket) { tcp = it }
             CheckResult(true, elapsed, tcpMs = tcp, transport = mode.takeUnless { tcpOnly })
         } catch (e: Exception) {
             CheckResult(false, -1, e.message ?: "unavailable", tcp, mode.takeUnless { tcpOnly })
@@ -94,13 +109,20 @@ object MtprotoChecker {
         connectTimeoutMs: Int,
         responseTimeoutMs: Int,
         tcpOnly: Boolean,
+        publicOnly: Boolean,
+        onSocket: (Socket) -> Unit,
         onConnect: (Int) -> Unit
     ): Int {
         val address = InetSocketAddress(host, port)
+        if (publicOnly) {
+            val resolved = address.address ?: throw java.net.UnknownHostException(host)
+            require(!SafeUrlPolicy.isBlockedAddress(resolved)) { "non_public_address" }
+        }
         val start = System.nanoTime()
         fun elapsed() = ((System.nanoTime() - start) / 1_000_000).toInt().coerceAtLeast(1)
         val socket = Socket()
         try {
+            onSocket(socket)
             socket.tcpNoDelay = true
             // Короткий TCP: если порт мёртв — сразу out
             val tcpTimeout = connectTimeoutMs.coerceIn(600, 2500)
@@ -176,7 +198,7 @@ object MtprotoChecker {
 
         // hex path
         try {
-            if (lower.all { it in "0123456789abcdef" }) {
+            if (lower.length >= 32 && lower.all { it in "0123456789abcdef" }) {
                 if (lower.length == 32) return SecretInfo(lower.hexToBytes(), false, plain = true)
                 if (lower.startsWith("ee")) {
                     if (lower.length < 34) return null
@@ -205,9 +227,7 @@ object MtprotoChecker {
 
         // base64 / base64url
         return try {
-            val b64 = s.replace('-', '+').replace('_', '/')
-            val pad = "=".repeat((4 - b64.length % 4) % 4)
-            val raw = android.util.Base64.decode(b64 + pad, android.util.Base64.DEFAULT)
+            val raw = ProxyParser.decodeBase64Flexible(s) ?: return null
             when {
                 raw.size == 16 -> SecretInfo(raw, false, plain = true)
                 raw.size >= 17 && raw[0] == 0xDD.toByte() ->

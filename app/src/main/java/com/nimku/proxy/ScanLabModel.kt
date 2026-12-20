@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlin.coroutines.resume
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -25,24 +26,40 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
     private var job: Job? = null
 
-    fun stop() { job?.cancel() }
-
-    fun dropFailed() {
-        rows.removeAll { !it.result.ok }
-        selected.keys.retainAll(rows.map { it.link }.toSet())
+    fun stop() {
+        val active = job ?: return
+        job = null
+        active.cancel()
+        busy = false
     }
 
-    private suspend fun directPreview() = withContext(Dispatchers.IO) {
-        try {
-            val client = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
-            val request = Request.Builder().url("https://t.me/s/ProxyMTProto").build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (_: java.io.IOException) { false }
+    fun dropFailed() {
+        if (busy) return
+        rows.removeAll { !it.result.ok }
+        val retained = rows.mapTo(hashSetOf()) { it.link }
+        selected.keys.toList().filterNot { it in retained }.forEach { selected.remove(it) }
+    }
+
+    private val previewClient by lazy {
+        OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun directPreview(): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("https://t.me/s/ProxyMTProto").build()
+        val call = previewClient.newCall(request)
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            val reachable = try {
+                call.execute().use { it.isSuccessful }
+            } catch (_: java.io.IOException) { false }
+            continuation.resume(reachable)
+        }
     }
 
     fun scan(quick: Boolean = false, retry: Boolean = false) {
-        if (busy) return
-        val mode = if (quick) Probe.BOTH else probe
+        if (busy || (retry && selected.isEmpty())) return
+        if (quick) probe = Probe.BOTH
+        val mode = probe
         val text = input
         val cap = when {
             retry -> selected.size
@@ -50,14 +67,22 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
             else -> limit.toIntOrNull()?.takeIf { it in 1..MAX_SCAN_PROXIES } ?: return
         }
         val targets = if (retry) selected.keys.toList() else emptyList()
+        if (!retry) {
+            rows.clear()
+            selected.clear()
+        }
         busy = true
         done = 0
         total = 0
         warning = false
         error = null
-        job = viewModelScope.launch {
+        job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val current = coroutineContext.job
             try {
-                if (!retry && !quick && text.isBlank()) launch { warning = !directPreview() }
+                if (!retry && !quick && text.isBlank()) launch {
+                    val reachable = directPreview()
+                    if (job === current) warning = !reachable
+                }
                 val links = withContext(Dispatchers.IO) {
                     val raw = when {
                         retry -> targets
@@ -68,13 +93,10 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
                     }
                     ProxyManager.deduplicateProxies(raw).take(cap)
                 }
+                ensureActive()
                 if (links.isEmpty()) {
                     error = R.string.lab_empty
                     return@launch
-                }
-                if (!retry) {
-                    rows.clear()
-                    selected.clear()
                 }
                 total = links.size
                 val low = app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -91,7 +113,7 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
                         async(Dispatchers.IO) {
                             val parsed = MtprotoChecker.parseProxy(url)
                             val result = if (parsed == null) MtprotoChecker.CheckResult(false, -1, "bad_url")
-                                else MtprotoChecker.measure(parsed, settings.connectMs, settings.responseMs, mode == Probe.TCP)
+                                else MtprotoChecker.measurePublic(parsed, settings.connectMs, settings.responseMs, mode == Probe.TCP)
                             Measurement(url, mode, result)
                         }
                     }.awaitAll()
@@ -102,14 +124,24 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
                     else rows.addAll(batch)
                     done += batch.size
                 }
-                rows.sortBy { if (it.result.ok) it.result.rttMs else Int.MAX_VALUE }
+                val snapshot = rows.toList()
+                val sorted = withContext(Dispatchers.Default) {
+                    snapshot.sortedBy { if (it.result.ok) it.result.rttMs else Int.MAX_VALUE }
+                }
+                rows.clear()
+                rows.addAll(sorted)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = R.string.lab_error
+                if (job === current) error = R.string.lab_error
             } finally {
-                busy = false
+                current.children.forEach { it.cancel() }
+                if (job === current) {
+                    job = null
+                    busy = false
+                }
             }
         }
+        job?.start()
     }
 }

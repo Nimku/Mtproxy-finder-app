@@ -19,4 +19,5 @@
     <string name="lab_open">Open</string>
     <string name="lab_error">Scan interrupted. Try again.</string>
     <string name="lab_no_app">No compatible app installed.</string>
+    <string name="lab_copy_failed">Could not copy the selection. Try fewer links.</string>
 </resources>

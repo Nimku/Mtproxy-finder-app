@@ -1,5 +1,6 @@
 package com.nimku.proxy
 
+import com.nimku.proxy.domain.model.secretKey
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -236,7 +237,7 @@ object ProxyManager {
                 val key = param.substring(0, separator).lowercase(Locale.US)
                 val raw = param.substring(separator + 1).substringBefore('#').substringBefore('@')
                 val value = runCatching {
-                    URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+                    URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8.name())
                 }
                     .getOrDefault(raw)
                 when (key) {
@@ -250,7 +251,7 @@ object ProxyManager {
             }
 
             server = server.trim().trim('[', ']').lowercase(Locale.US)
-            secret = secret.trim().lowercase(Locale.US)
+            secret = secretKey(secret.trim())
             when {
                 server.isNotEmpty() && port.isNotEmpty() && secret.isNotEmpty() ->
                     "$server:$port:$secret"

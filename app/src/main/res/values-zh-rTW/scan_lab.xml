@@ -19,4 +19,5 @@
     <string name="lab_open">開啟</string>
     <string name="lab_error">掃描中斷，請重試。</string>
     <string name="lab_no_app">沒有相容應用</string>
+    <string name="lab_copy_failed">複製失敗，請減少選取的連結。</string>
 </resources>

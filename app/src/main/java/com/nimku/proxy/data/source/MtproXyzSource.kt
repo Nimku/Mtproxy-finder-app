@@ -1,5 +1,6 @@
 package com.nimku.proxy.data.source
 
+import com.nimku.proxy.domain.model.secretKey
 import android.util.Base64
 import com.nimku.proxy.data.remote.HttpSupport
 import com.nimku.proxy.data.remote.TelegramBypass
@@ -50,12 +51,12 @@ class MtproXyzSource(
                 continue
             }
             extractFromAtob(body).forEach { e ->
-                val key = "${e.host.lowercase()}:${e.port}:${e.secret.lowercase()}"
+                val key = "${e.host.lowercase()}:${e.port}:${secretKey(e.secret)}"
                 bag.putIfAbsent(key, e.copy(sourceId = id, sourceName = displayName))
             }
             // also try generic parse if page has tg:// links
             ProxyParser.parse(body, id, displayName).forEach { e ->
-                val key = "${e.host.lowercase()}:${e.port}:${e.secret.lowercase()}"
+                val key = "${e.host.lowercase()}:${e.port}:${secretKey(e.secret)}"
                 bag.putIfAbsent(key, e)
             }
         }

@@ -18,3 +18,14 @@ data class ScanPolicy(val workers: Int, val connectMs: Int, val responseMs: Int)
         }
     }
 }
+
+// Leave room for Android Binder metadata and concurrent transactions. Never copy a partial list.
+internal fun clipboardBatch(links: Sequence<String>): String? {
+    val result = StringBuilder()
+    for (link in links) {
+        if (result.isNotEmpty()) result.append('\n')
+        if (result.length + link.length > 200_000) return null
+        result.append(link)
+    }
+    return result.toString().ifEmpty { null }
+}

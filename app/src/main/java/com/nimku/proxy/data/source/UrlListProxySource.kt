@@ -5,6 +5,8 @@ import com.nimku.proxy.domain.model.RawProxyEntry
 import com.nimku.proxy.domain.model.SourceKind
 import com.nimku.proxy.domain.parser.ProxyParser
 import com.nimku.proxy.domain.source.ProxySource
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 
 class UrlListProxySource(
@@ -16,12 +18,17 @@ class UrlListProxySource(
 ) : ProxySource {
 
     override suspend fun fetch(client: OkHttpClient): List<RawProxyEntry> {
-        val downloaded = HttpSupport.downloadWithRetry(
-            client = client,
-            urls = urls,
-            enforceSafeUrl = kind == SourceKind.USER_CUSTOM
-        ) ?: return emptyList()
-        return ProxyParser.parse(downloaded.first, id, displayName)
+        for (url in urls.distinct()) {
+            currentCoroutineContext().ensureActive()
+            val downloaded = HttpSupport.downloadWithRetry(
+                client = client,
+                urls = listOf(url),
+                enforceSafeUrl = kind == SourceKind.USER_CUSTOM
+            ) ?: continue
+            // Some mirrors return HTTP 200 with a placeholder page or an empty snapshot.
+            val entries = ProxyParser.parse(downloaded.first, id, displayName)
+            if (entries.isNotEmpty()) return entries
+        }
+        return emptyList()
     }
 }
-

@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -50,7 +51,13 @@ fun ScanLab(model: ScanLabModel, back: () -> Unit) {
                         Text(stringResource(R.string.lab_retry))
                     }
                     TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(model.selected.keys.joinToString("\n")))
+                        val links = model.rows.asSequence().map { it.link }.filter { it in model.selected }
+                        val copied = runCatching {
+                            val text = clipboardBatch(links) ?: return@runCatching false
+                            clipboard.setText(AnnotatedString(text))
+                            true
+                        }.getOrDefault(false)
+                        if (!copied) Toast.makeText(context, R.string.lab_copy_failed, Toast.LENGTH_LONG).show()
                     }, enabled = model.selected.isNotEmpty()) { Text(stringResource(R.string.lab_copy)) }
                     TextButton(onClick = model::dropFailed) { Text(stringResource(R.string.lab_remove)) }
                 }
@@ -108,6 +115,8 @@ fun ScanLab(model: ScanLabModel, back: () -> Unit) {
                         if (result.ok) TextButton(onClick = {
                             try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.link)))
+                            } catch (_: SecurityException) {
+                                model.error = R.string.lab_no_app
                             } catch (_: android.content.ActivityNotFoundException) {
                                 model.error = R.string.lab_no_app
                             }

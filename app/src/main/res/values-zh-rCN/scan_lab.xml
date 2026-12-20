@@ -19,4 +19,5 @@
     <string name="lab_open">打开</string>
     <string name="lab_error">扫描中断，请重试。</string>
     <string name="lab_no_app">没有兼容应用</string>
+    <string name="lab_copy_failed">复制失败，请减少选择的链接。</string>
 </resources>

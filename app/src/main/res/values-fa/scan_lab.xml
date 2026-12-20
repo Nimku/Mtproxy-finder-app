@@ -19,4 +19,5 @@
     <string name="lab_open">باز کردن</string>
     <string name="lab_error">اسکن قطع شد. دوباره تلاش کنید.</string>
     <string name="lab_no_app">برنامهٔ سازگار نصب نشده است.</string>
+    <string name="lab_copy_failed">کپی انجام نشد. تعداد کمتری لینک انتخاب کنید.</string>
 </resources>
