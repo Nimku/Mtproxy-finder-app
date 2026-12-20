@@ -1,0 +1,22 @@
+<resources>
+    <string name="lab_quick">Quick · 50</string>
+    <string name="lab_title">Proxy tests</string>
+    <string name="lab_back">Back</string>
+    <string name="lab_stop">Stop</string>
+    <string name="lab_retry">Retest selected</string>
+    <string name="lab_copy">Copy selected</string>
+    <string name="lab_remove">Remove failed</string>
+    <string name="lab_links">Paste one or more links</string>
+    <string name="lab_hint">Leave blank to search public lists. MTProto time includes TCP.</string>
+    <string name="lab_both">Both</string>
+    <string name="lab_limit">Limit (1–15000)</string>
+    <string name="lab_fetch">Find and test</string>
+    <string name="lab_test">Test links</string>
+    <string name="lab_warning">Direct access to t.me failed. Other sources may still work.</string>
+    <string name="lab_empty">No valid proxy links found.</string>
+    <string name="lab_failed">Test failed</string>
+    <string name="lab_unverified">Telegram not verified</string>
+    <string name="lab_open">Open</string>
+    <string name="lab_error">Scan interrupted. Try again.</string>
+    <string name="lab_no_app">No compatible app installed.</string>
+</resources>

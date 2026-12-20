@@ -139,6 +139,8 @@ object ProxySourceRegistry {
             ),
             // Отдельные каналы — off by default (mega уже покрывает)
             TelegramWebPreviewSource("ProxyMTProto", enabledByDefault = false),
+            TelegramWebPreviewSource("darkproxy"),
+            TelegramWebPreviewSource("webproxy"),
             TelegramWebPreviewSource("mtprotoproxy", enabledByDefault = false),
             TelegramWebPreviewSource(
                 com.nimku.proxy.core.Constants.TELEGRAM_CHANNEL_USERNAME,

@@ -110,16 +110,7 @@ class TelegramMegaSource(override val enabledByDefault: Boolean = true) : ProxyS
 
     companion object {
         fun normalizeBody(body: String): String {
-            return body
-                .replace("\\u0026", "&")
-                .replace("&amp;", "&")
-                .replace("&#38;", "&")
-                .replace("\\/", "/")
-                .replace("%3A", ":")
-                .replace("%2F", "/")
-                .replace("%3F", "?")
-                .replace("%3D", "=")
-                .replace("%26", "&")
+            return normalizePreview(body)
         }
     }
 }

@@ -1,0 +1,115 @@
+package com.nimku.proxy
+
+import android.app.ActivityManager
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+data class Measurement(val link: String, val probe: Probe, val result: MtprotoChecker.CheckResult)
+
+class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
+    var probe by mutableStateOf(Probe.BOTH)
+    var input by mutableStateOf("")
+    var limit by mutableStateOf("400")
+    val rows = mutableStateListOf<Measurement>()
+    val selected = mutableStateMapOf<String, Boolean>()
+    var total by mutableIntStateOf(0)
+    var done by mutableIntStateOf(0)
+    var warning by mutableStateOf(false)
+    var error by mutableStateOf<Int?>(null)
+    var busy by mutableStateOf(false)
+    private var job: Job? = null
+
+    fun stop() { job?.cancel() }
+
+    fun dropFailed() {
+        rows.removeAll { !it.result.ok }
+        selected.keys.retainAll(rows.map { it.link }.toSet())
+    }
+
+    private suspend fun directPreview() = withContext(Dispatchers.IO) {
+        try {
+            val client = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+            val request = Request.Builder().url("https://t.me/s/ProxyMTProto").build()
+            client.newCall(request).execute().use { it.isSuccessful }
+        } catch (_: java.io.IOException) { false }
+    }
+
+    fun scan(quick: Boolean = false, retry: Boolean = false) {
+        if (busy) return
+        val mode = if (quick) Probe.BOTH else probe
+        val text = input
+        val cap = when {
+            retry -> selected.size
+            quick -> 50
+            else -> limit.toIntOrNull()?.takeIf { it in 1..MAX_SCAN_PROXIES } ?: return
+        }
+        val targets = if (retry) selected.keys.toList() else emptyList()
+        busy = true
+        done = 0
+        total = 0
+        warning = false
+        error = null
+        job = viewModelScope.launch {
+            try {
+                if (!retry && !quick && text.isBlank()) launch { warning = !directPreview() }
+                val links = withContext(Dispatchers.IO) {
+                    val raw = when {
+                        retry -> targets
+                        quick -> ProxyCache.loadRawList(app).ifEmpty { ProxyCache.loadSeedFromAssets(app) }
+                            .ifEmpty { ProxyManager.fetchSourceById("aliilapro", app) }
+                        text.isNotBlank() -> ProxyManager.parseProxyLinks(text)
+                        else -> ProxyManager.fetchAllSources(app).proxies
+                    }
+                    ProxyManager.deduplicateProxies(raw).take(cap)
+                }
+                if (links.isEmpty()) {
+                    error = R.string.lab_empty
+                    return@launch
+                }
+                if (!retry) {
+                    rows.clear()
+                    selected.clear()
+                }
+                total = links.size
+                val low = app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+                val mobile = ProfileSettings.forMode(NetworkProfileMode.AUTO, app).mode == NetworkProfileMode.MOBILE
+                val cores = Runtime.getRuntime().availableProcessors()
+                var latency: Int? = null
+                var failures = false
+                val replacements = if (retry) rows.withIndex().associate { it.value.link to it.index } else emptyMap()
+                while (done < total) {
+                    ensureActive()
+                    val settings = ScanPolicy.choose(cores, low, mobile, latency, failures)
+                    val chunk = links.subList(done, minOf(total, done + settings.workers))
+                    val batch = chunk.map { url ->
+                        async(Dispatchers.IO) {
+                            val parsed = MtprotoChecker.parseProxy(url)
+                            val result = if (parsed == null) MtprotoChecker.CheckResult(false, -1, "bad_url")
+                                else MtprotoChecker.measure(parsed, settings.connectMs, settings.responseMs, mode == Probe.TCP)
+                            Measurement(url, mode, result)
+                        }
+                    }.awaitAll()
+                    val times = batch.mapNotNull { it.result.tcpMs }.sorted()
+                    failures = times.size * 2 < batch.size
+                    latency = times.getOrNull(times.size / 2) ?: latency
+                    if (retry) batch.forEach { rows[replacements.getValue(it.link)] = it }
+                    else rows.addAll(batch)
+                    done += batch.size
+                }
+                rows.sortBy { if (it.result.ok) it.result.rttMs else Int.MAX_VALUE }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = R.string.lab_error
+            } finally {
+                busy = false
+            }
+        }
+    }
+}

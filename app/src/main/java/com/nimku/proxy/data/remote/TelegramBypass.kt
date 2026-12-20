@@ -73,6 +73,8 @@ object TelegramBypass {
     /** Популярные публичные MTProto-каналы (live preview). */
     val POPULAR_CHANNELS: List<String> = listOf(
         "ProxyMTProto",
+        "darkproxy",
+        "webproxy",
         "mtprotoproxy",
         "ProxyOFF",
         "proxies_for_telegram",

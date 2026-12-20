@@ -1,0 +1,22 @@
+<resources>
+    <string name="lab_quick">快速 · 50</string>
+    <string name="lab_title">代理测试</string>
+    <string name="lab_back">返回</string>
+    <string name="lab_stop">停止</string>
+    <string name="lab_retry">重测所选</string>
+    <string name="lab_copy">复制所选</string>
+    <string name="lab_remove">移除失败项</string>
+    <string name="lab_links">粘贴一个或多个链接</string>
+    <string name="lab_hint">留空以搜索公开列表。MTProto 耗时包含 TCP。</string>
+    <string name="lab_both">全部</string>
+    <string name="lab_limit">上限 (1–15000)</string>
+    <string name="lab_fetch">查找并测试</string>
+    <string name="lab_test">测试链接</string>
+    <string name="lab_warning">无法直连 t.me，其他来源可能仍可用。</string>
+    <string name="lab_empty">未找到有效链接</string>
+    <string name="lab_failed">测试失败</string>
+    <string name="lab_unverified">未验证 Telegram</string>
+    <string name="lab_open">打开</string>
+    <string name="lab_error">扫描中断，请重试。</string>
+    <string name="lab_no_app">没有兼容应用</string>
+</resources>

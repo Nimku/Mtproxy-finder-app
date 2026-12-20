@@ -169,6 +169,12 @@ class MainActivity : AppCompatActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun HomeScreen() {
+        val lab = androidx.lifecycle.viewmodel.compose.viewModel<ScanLabModel>()
+        val showLab = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (showLab.value) {
+            ScanLab(lab) { lab.stop(); showLab.value = false }
+            return
+        }
         val profileSettings =
             ScanPreferences.apply(ProfileSettings.forMode(selectedProfile, this), scanConfiguration)
         Scaffold(
@@ -237,6 +243,16 @@ class MainActivity : AppCompatActivity() {
                         profile = profileSettings.label,
                         onScan = { startScan(MODE_MEGA, getString(R.string.home_mega_scan)) },
                     )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { showLab.value = true; lab.scan(quick = true) }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.lab_quick))
+                        }
+                        OutlinedButton(onClick = { showLab.value = true }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.lab_title))
+                        }
+                    }
                 }
                 item { QuickLanguageRow() }
                 item { ScanControlsCard() }

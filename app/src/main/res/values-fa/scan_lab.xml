@@ -1,0 +1,22 @@
+<resources>
+    <string name="lab_quick">سریع · ۵۰</string>
+    <string name="lab_title">تست پروکسی</string>
+    <string name="lab_back">بازگشت</string>
+    <string name="lab_stop">توقف</string>
+    <string name="lab_retry">تست دوبارهٔ انتخاب‌ها</string>
+    <string name="lab_copy">کپی انتخاب‌ها</string>
+    <string name="lab_remove">حذف ناموفق‌ها</string>
+    <string name="lab_links">یک یا چند لینک وارد کنید</string>
+    <string name="lab_hint">برای جست‌وجو در منابع عمومی خالی بگذارید. زمان پاسخ تلگرام شامل اتصال TCP است.</string>
+    <string name="lab_both">هر دو</string>
+    <string name="lab_limit">سقف تست (۱ تا ۱۵۰۰۰)</string>
+    <string name="lab_fetch">جست‌وجو و تست</string>
+    <string name="lab_test">تست لینک‌ها</string>
+    <string name="lab_warning">دسترسی مستقیم به وب‌سایت تلگرام برقرار نشد. منابع دیگر ممکن است کار کنند.</string>
+    <string name="lab_empty">لینک پروکسی معتبر پیدا نشد.</string>
+    <string name="lab_failed">تست ناموفق</string>
+    <string name="lab_unverified">اتصال تلگرام بررسی نشده</string>
+    <string name="lab_open">باز کردن</string>
+    <string name="lab_error">اسکن قطع شد. دوباره تلاش کنید.</string>
+    <string name="lab_no_app">برنامهٔ سازگار نصب نشده است.</string>
+</resources>

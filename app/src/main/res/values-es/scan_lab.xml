@@ -1,0 +1,22 @@
+<resources>
+    <string name="lab_quick">Rápido · 50</string>
+    <string name="lab_title">Pruebas de proxy</string>
+    <string name="lab_back">Volver</string>
+    <string name="lab_stop">Detener</string>
+    <string name="lab_retry">Repetir selección</string>
+    <string name="lab_copy">Copiar selección</string>
+    <string name="lab_remove">Quitar fallidos</string>
+    <string name="lab_links">Pega uno o varios enlaces</string>
+    <string name="lab_hint">Deja en blanco para buscar en listas públicas. MTProto incluye TCP.</string>
+    <string name="lab_both">Ambos</string>
+    <string name="lab_limit">Límite (1–15000)</string>
+    <string name="lab_fetch">Buscar y probar</string>
+    <string name="lab_test">Probar enlaces</string>
+    <string name="lab_warning">No se pudo acceder a t.me. Otras fuentes pueden funcionar.</string>
+    <string name="lab_empty">No hay enlaces válidos.</string>
+    <string name="lab_failed">Prueba fallida</string>
+    <string name="lab_unverified">Telegram sin verificar</string>
+    <string name="lab_open">Abrir</string>
+    <string name="lab_error">Escaneo interrumpido. Reintenta.</string>
+    <string name="lab_no_app">No hay aplicación compatible.</string>
+</resources>
