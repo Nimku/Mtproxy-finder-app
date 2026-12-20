@@ -137,6 +137,10 @@ object ProxySourceRegistry {
                             "proxy-feeds/dubblebyte_all.txt",
                         ),
             ),
+            rollingFeed("tgmtproxy", "tgmtproxy", "telegram-mtproto-proxy-list", "proxies.txt"),
+            rollingFeed("therealwh_verified", "Therealwh", "MTPproxyLIST", "verified/proxy_all_verified.txt"),
+            rollingFeed("suryadev_mtproto", "suryadev-sm", "free-mtproto-proxy-list", "proxies.txt"),
+            rollingFeed("leshchenko_tgproxy", "leshchenko1979", "tgproxy", "docs/proxies.txt"),
             // Отдельные каналы — off by default (mega уже покрывает)
             TelegramWebPreviewSource("ProxyMTProto", enabledByDefault = false),
             TelegramWebPreviewSource("darkproxy"),
@@ -154,6 +158,15 @@ object ProxySourceRegistry {
                 kind = SourceKind.HTML_PAGE,
                 enabledByDefault = false,
             ),
+        )
+
+    // Prefer the current file over cached CDN snapshots for frequently updated lists.
+    private fun rollingFeed(id: String, owner: String, repo: String, path: String) =
+        UrlListProxySource(
+            id = id,
+            displayName = "$owner/$repo",
+            urls = HttpSupport.githubCdnUrls(owner, repo, "main", path)
+                .sortedByDescending { it.startsWith("https://raw.githubusercontent.com/") },
         )
 
     fun byId(id: String): ProxySource? =
