@@ -176,6 +176,7 @@ object ProxyCache {
         KortStatus()
     }
 
+    @Synchronized
     private fun atomicWrite(target: File, content: String) {
         val temporary = File(target.parentFile, "${target.name}.tmp")
         val backup = File(target.parentFile, "${target.name}.bak")
@@ -237,6 +238,7 @@ object ProxyCache {
         }
     }
 
+    @Synchronized
     fun getFavorites(context: Context): MutableSet<String> {
         return try {
             val file = File(cacheDir(context), FAVORITES)
@@ -250,12 +252,14 @@ object ProxyCache {
         }
     }
 
+    @Synchronized
     fun saveFavorites(context: Context, favorites: Set<String>) {
         val arr = JSONArray()
         favorites.forEach { arr.put(it) }
         atomicWrite(File(cacheDir(context), FAVORITES), arr.toString())
     }
 
+    @Synchronized
     fun toggleFavorite(context: Context, url: String): Boolean {
         val set = getFavorites(context)
         val added = if (set.contains(url)) {

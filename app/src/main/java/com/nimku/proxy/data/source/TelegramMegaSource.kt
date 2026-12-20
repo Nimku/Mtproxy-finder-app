@@ -1,5 +1,6 @@
 package com.nimku.proxy.data.source
 
+import com.nimku.proxy.domain.model.secretKey
 import com.nimku.proxy.data.remote.HttpSupport
 import com.nimku.proxy.data.remote.TelegramBypass
 import com.nimku.proxy.domain.model.RawProxyEntry
@@ -32,7 +33,7 @@ class TelegramMegaSource(override val enabledByDefault: Boolean = true) : ProxyS
 
         fun add(list: List<RawProxyEntry>) {
             for (e in list) {
-                val key = "${e.host.lowercase()}:${e.port}:${e.secret.lowercase()}"
+                val key = "${e.host.lowercase()}:${e.port}:${secretKey(e.secret)}"
                 bag.putIfAbsent(key, e.copy(sourceId = id, sourceName = displayName))
             }
         }
@@ -83,7 +84,7 @@ class TelegramMegaSource(override val enabledByDefault: Boolean = true) : ProxyS
             .awaitAll()
             .forEach { list ->
                 for (e in list) {
-                    val key = "${e.host.lowercase()}:${e.port}:${e.secret.lowercase()}"
+                    val key = "${e.host.lowercase()}:${e.port}:${secretKey(e.secret)}"
                     bag.putIfAbsent(key, e)
                 }
             }
@@ -110,16 +111,7 @@ class TelegramMegaSource(override val enabledByDefault: Boolean = true) : ProxyS
 
     companion object {
         fun normalizeBody(body: String): String {
-            return body
-                .replace("\\u0026", "&")
-                .replace("&amp;", "&")
-                .replace("&#38;", "&")
-                .replace("\\/", "/")
-                .replace("%3A", ":")
-                .replace("%2F", "/")
-                .replace("%3F", "?")
-                .replace("%3D", "=")
-                .replace("%26", "&")
+            return normalizePreview(body)
         }
     }
 }

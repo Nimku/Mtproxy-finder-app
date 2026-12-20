@@ -62,6 +62,13 @@ class ProxyLoadingActivity : AppCompatActivity() {
 
     private var uiState by mutableStateOf(ScanUiState())
 
+    private val favoriteState = FavoriteState(this)
+
+    override fun onResume() {
+        super.onResume()
+        favoriteState.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mode = intent.getStringExtra(MainActivity.EXTRA_MODE) ?: MainActivity.MODE_MEGA
@@ -173,7 +180,8 @@ class ProxyLoadingActivity : AppCompatActivity() {
                             )
                             Text(
                                 stringResource(
-                                    if (uiState.finished) R.string.scan_none_found
+                                    if (uiState.inconclusive) R.string.scan_try_again
+                                    else if (uiState.finished) R.string.scan_none_found
                                     else R.string.scan_results_here
                                 )
                             )
@@ -196,11 +204,10 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     items(uiState.found, key = ProxyWithPing::url) { proxy ->
                         ProxyResultCard(
                             proxy = proxy,
-                            favorite = ProxyCache.isFavorite(this@ProxyLoadingActivity, proxy.url),
+                            favorite = proxy.url in favoriteState.urls,
                             onConnect = { connect(proxy.url) },
                             onToggleFavorite = {
-                                ProxyCache.toggleFavorite(this@ProxyLoadingActivity, proxy.url)
-                                uiState = uiState.copy(found = uiState.found.toList())
+                                favoriteState.toggle(proxy.url)
                             },
                         )
                     }
@@ -322,7 +329,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                                 result.proxies
                             }
                         }
-                    if (raw.isEmpty()) {
+                    if (raw.isEmpty() && priorityResults.isEmpty() && observations.none { it.inconclusive }) {
                         updateState(
                             error = getString(R.string.scan_no_addresses),
                             finished = true,
@@ -332,7 +339,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     if (!isActive) return@launch
 
                     val priorityKeys =
-                        priorityResults.map { ProxyManager.normalizeProxyKey(it.url) }.toSet()
+                        observations.map { ProxyManager.normalizeProxyKey(it.url) }.toSet()
                     val prepared =
                         ProxyManager.prepareForProfile(raw, settings)
                             .filterNot { ProxyManager.normalizeProxyKey(it) in priorityKeys }
@@ -366,6 +373,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                         )
                     InsightsStore.record(this@ProxyLoadingActivity, observations, sourceHits)
                     val allWorking = priorityResults + working
+                    val uncertain = allWorking.isEmpty() && observations.any { it.inconclusive }
                     if (allWorking.isNotEmpty()) {
                         val effective =
                             if (settings.mode == NetworkProfileMode.MOBILE)
@@ -380,12 +388,14 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     allWorking.forEach(::addLiveResult)
                     updateState(
                         message =
-                            if (allWorking.isEmpty()) getString(R.string.scan_no_available)
+                            if (uncertain) getString(R.string.scan_inconclusive)
+                            else if (allWorking.isEmpty()) getString(R.string.scan_no_available)
                             else getString(R.string.scan_done_available, allWorking.size),
                         phase = getString(R.string.scan_completed),
                         progress = 1f,
                         finished = true,
-                        error = if (allWorking.isEmpty()) getString(R.string.scan_try_again) else null,
+                        inconclusive = uncertain,
+                        error = if (allWorking.isEmpty() && !uncertain) getString(R.string.scan_try_again) else null,
                     )
                 } catch (_: CancellationException) {
                     updateState(
@@ -411,8 +421,10 @@ class ProxyLoadingActivity : AppCompatActivity() {
         progress: Float = uiState.progress,
         finished: Boolean = uiState.finished,
         error: String? = uiState.error,
+        inconclusive: Boolean = false,
     ) {
         runOnUiThread {
+            if (uiState.finished || (!finished && scanJob?.isCancelled == true)) return@runOnUiThread
             uiState =
                 uiState.copy(
                     message = message,
@@ -422,20 +434,21 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     progress = progress.coerceIn(0f, 1f),
                     finished = finished,
                     error = error,
+                    inconclusive = inconclusive,
                 )
         }
     }
 
+    private val liveUrls = hashSetOf<String>()
+    private val liveOrder = compareBy<ProxyWithPing>({ it.priorityRank }, { it.pingMs }, { it.url })
+
     private fun addLiveResult(proxy: ProxyWithPing) {
         runOnUiThread {
-            if (uiState.found.any { it.url == proxy.url }) return@runOnUiThread
-            uiState =
-                uiState.copy(
-                    found =
-                        (uiState.found + proxy).sortedWith(
-                            compareBy({ it.priorityRank }, { it.pingMs })
-                        )
-                )
+            if (!liveUrls.add(proxy.url)) return@runOnUiThread
+            val next = uiState.found.toMutableList()
+            val position = next.binarySearch(proxy, liveOrder)
+            next.add(if (position < 0) -position - 1 else position, proxy)
+            uiState = uiState.copy(found = next)
         }
     }
 
@@ -451,22 +464,16 @@ class ProxyLoadingActivity : AppCompatActivity() {
 
     private fun cancelOrClose() {
         if (!uiState.finished) {
-            scanJob?.cancel()
             updateState(
                 message = getString(R.string.scan_stopping),
                 phase = getString(R.string.scan_finishing),
             )
+            scanJob?.cancel()
         } else finish()
     }
 
     private fun openFullResults() {
-        if (uiState.found.isEmpty()) return
-        startActivity(
-            Intent(this, ProxyListActivity::class.java).apply {
-                putExtra(MainActivity.EXTRA_PROXIES, ArrayList(uiState.found))
-                putExtra(MainActivity.EXTRA_SOURCE_NAME, sourceName)
-            }
-        )
+        showResults(uiState.found, sourceName)
     }
 
     private fun connect(url: String) {
@@ -485,6 +492,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
         val found: List<ProxyWithPing> = emptyList(),
         val finished: Boolean = false,
         val error: String? = null,
+        val inconclusive: Boolean = false,
     )
 }
 

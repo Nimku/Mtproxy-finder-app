@@ -1,5 +1,9 @@
 package com.nimku.proxy.domain.model
 
+// Only hex is case-insensitive. Base64 and Base64URL must preserve case.
+internal fun secretKey(value: String): String =
+    if (value.length >= 32 && value.all { it in "0123456789ABCDEFabcdef" }) value.lowercase() else value
+
 enum class SourceKind {
     GITHUB_RAW,
     TELEGRAM_CHANNEL,
@@ -51,7 +55,7 @@ data class ProxyEndpoint(
     val snapshotTimestamp: String? = null
 ) {
     val dedupeKey: String
-        get() = "${host.lowercase()}:$port:${secret.lowercase()}"
+        get() = "${host.lowercase()}:$port:${secretKey(secret)}"
 }
 
 sealed class SourceResult {

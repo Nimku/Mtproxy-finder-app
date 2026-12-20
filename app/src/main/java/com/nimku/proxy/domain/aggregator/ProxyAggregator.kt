@@ -1,5 +1,6 @@
 package com.nimku.proxy.domain.aggregator
 
+import com.nimku.proxy.domain.model.secretKey
 import com.nimku.proxy.core.Constants
 import com.nimku.proxy.domain.model.AggregateScanResult
 import com.nimku.proxy.domain.model.ProxyEndpoint
@@ -122,7 +123,7 @@ class ProxyAggregator(
                 }
             } else e.host
 
-            val key = "${hostKey.lowercase()}:${e.port}:${e.secret.lowercase()}"
+            val key = "${hostKey.lowercase()}:${e.port}:${secretKey(e.secret)}"
             val acc = byKey.getOrPut(key) {
                 Acc(
                     url = e.url,

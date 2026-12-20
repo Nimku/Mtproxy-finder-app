@@ -1,5 +1,6 @@
 package com.nimku.proxy.domain.parser
 
+import com.nimku.proxy.domain.model.secretKey
 import com.nimku.proxy.domain.model.RawProxyEntry
 import com.nimku.proxy.domain.model.SecretType
 import java.net.URLDecoder
@@ -21,10 +22,10 @@ object ProxyParser {
         """(?i)server=([^\s&"'<>]+)&port=(\d{1,5})&secret=([^\s&"'<>]+)"""
     )
     private val HOST_PORT_SECRET = Regex(
-        """(?i)^\s*([a-z0-9.\-\[\]:]+)\s*[:\s]\s*(\d{1,5})\s*[:\s]\s*((?:dd|ee)?[0-9a-fA-F]{32,}[0-9a-zA-Z+/=_\-]*)\s*$"""
+        """(?i)^\s*([a-z0-9.\-\[\]:]+)\s*[:\s]\s*(\d{1,5})\s*[:\s]\s*([0-9a-zA-Z+/=_\-]{22,512})\s*$"""
     )
     private val SECRET_HEX = Regex("""(?i)^(?:dd|ee)?[0-9a-f]{32,}$""")
-    private val SECRET_B64ISH = Regex("""(?i)^(?:dd|ee)?[0-9a-z+/=_\-]{32,}$""")
+    private val SECRET_B64ISH = Regex("""(?i)^(?:dd|ee)?[0-9a-z+/=_\-]{22,}$""")
     private val HTML_CODE = Regex("""<code[^>]*>(.*?)</code>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val BASE64_WHOLE = Regex("""^[A-Za-z0-9+/=_-]+$""")
     private val YAML_TYPE = Regex("""(?i)^-?\s*type:\s*mtproto\s*$""")
@@ -44,7 +45,7 @@ object ProxyParser {
             val host = entry.host.trim()
             val secret = entry.secret.trim()
             if (!isValidPort(entry.port) || !looksLikeSecret(secret)) return
-            val key = "${host.lowercase(Locale.US)}:${entry.port}:${secret.lowercase(Locale.US)}"
+            val key = "${host.lowercase(Locale.US)}:${entry.port}:${secretKey(secret)}"
             collected.putIfAbsent(
                 key,
                 entry.copy(
@@ -153,7 +154,7 @@ object ProxyParser {
     fun parseHtml(text: String): List<RawProxyEntry> = if (text.indexOf('<') < 0) emptyList() else buildList {
         addAll(parseLinks(text))
         HTML_CODE.findAll(text).forEach { addAll(parseLines(it.groupValues[1], false, false)) }
-    }.distinctBy { it.url.lowercase(Locale.US) }
+    }.distinctBy { Triple(it.host.lowercase(Locale.US), it.port, secretKey(it.secret)) }
     fun parseYamlMtproto(text: String): List<RawProxyEntry> = parseLines(text, true, false)
     fun parseMarkdownTables(text: String): List<RawProxyEntry> = parseLines(text, false, true)
 
@@ -208,7 +209,8 @@ object ProxyParser {
     private fun makeEntry(hostValue: String?, port: Int?, secretValue: String?): RawProxyEntry? {
         val host = hostValue?.trim()?.trim('[', ']') ?: return null
         val secret = secretValue?.trim()?.trimEnd(')', ']', '"', '\'', '\\', ',', ';') ?: return null
-        if (host.isBlank() || port == null || !isValidPort(port) || !looksLikeSecret(secret)) return null
+        if (host.length !in 1..253 || host.any { it.isWhitespace() || it.isISOControl() || it in "&?#/@%" }) return null
+        if (port == null || !isValidPort(port) || !looksLikeSecret(secret)) return null
         val type = classifySecret(secret)
         return RawProxyEntry(toTgUrl(host, port, secret), host, port, secret, type, extractSni(secret, type))
     }
@@ -217,9 +219,18 @@ object ProxyParser {
         val value = secret.trim()
         val lower = value.lowercase(Locale.US)
         return when {
+            value.length == 32 && SECRET_HEX.matches(value) -> SecretType.PLAIN
+            !SECRET_HEX.matches(value) -> {
+                val bytes = decodeBase64Flexible(value) ?: return SecretType.UNKNOWN
+                when {
+                    bytes.size == 16 -> SecretType.PLAIN
+                    bytes.size >= 17 && bytes[0] == 0xDD.toByte() -> SecretType.PADDED
+                    bytes.size >= 17 && bytes[0] == 0xEE.toByte() -> SecretType.FAKE_TLS
+                    else -> SecretType.UNKNOWN
+                }
+            }
             lower.startsWith("ee") -> SecretType.FAKE_TLS
             lower.startsWith("dd") -> SecretType.PADDED
-            SECRET_HEX.matches(value) && value.length == 32 -> SecretType.PLAIN
             SECRET_HEX.matches(value) -> SecretType.PADDED
             else -> SecretType.UNKNOWN
         }
@@ -238,7 +249,10 @@ object ProxyParser {
 
     fun looksLikeSecret(secret: String): Boolean {
         val value = secret.trim()
-        return value.length in 32..512 && (SECRET_HEX.matches(value) || SECRET_B64ISH.matches(value))
+        if (value.length !in 22..512) return false
+        if (SECRET_HEX.matches(value)) return true
+        if (!SECRET_B64ISH.matches(value)) return false
+        return classifySecret(value) != SecretType.UNKNOWN
     }
 
     fun isValidPort(port: Int): Boolean = port in 1..65535
@@ -274,7 +288,7 @@ object ProxyParser {
     }
 
     private fun decodeQueryValue(value: String): String? = runCatching {
-        URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+        URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
     }.getOrNull()
 
     private fun parseJsonArray(array: JSONArray): List<RawProxyEntry> = buildList {
@@ -304,13 +318,13 @@ object ProxyParser {
         }
     }
 
-    private fun decodeBase64Flexible(text: String): ByteArray? {
+    internal fun decodeBase64Flexible(text: String): ByteArray? {
         val normalized = text.replace('-', '+').replace('_', '/')
         val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
         return runCatching { java.util.Base64.getDecoder().decode(padded) }.getOrElse {
             runCatching {
                 val clazz = Class.forName("android.util.Base64")
-                clazz.getMethod("decode", String::class.java, Int::class.javaPrimitiveType).invoke(null, text, 0) as ByteArray
+                clazz.getMethod("decode", String::class.java, Int::class.javaPrimitiveType).invoke(null, padded, 0) as ByteArray
             }.getOrNull()
         }
     }

@@ -1,5 +1,9 @@
 package com.nimku.proxy
 
+import com.nimku.proxy.data.remote.SafeUrlPolicy
+import com.nimku.proxy.domain.parser.ProxyParser
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -42,18 +46,26 @@ object MtprotoChecker {
     data class SecretInfo(
         val raw: ByteArray,
         val isFakeTls: Boolean,
-        val domain: String = DEFAULT_DOMAIN
+        val domain: String = DEFAULT_DOMAIN,
+        val plain: Boolean = false
     )
 
     data class CheckResult(
         val ok: Boolean,
         val rttMs: Int,
-        val error: String? = null
-    )
+        val error: String? = null,
+        val tcpMs: Int? = null,
+        val transport: Mode? = null,
+        val timedOut: Boolean = false,
+        val retried: Boolean = false,
+        val networkUnavailable: Boolean = false
+    ) {
+        val inconclusive: Boolean get() = timedOut || networkUnavailable
+    }
 
-    fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
+    suspend fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
         val parsed = parseProxy(url) ?: return CheckResult(false, -1, "bad_url")
-        return check(parsed.host, parsed.port, parsed.secret, connectTimeoutMs, responseTimeoutMs)
+        return measurePublic(parsed, connectTimeoutMs, responseTimeoutMs, tcpOnly = false)
     }
 
     fun check(
@@ -63,21 +75,37 @@ object MtprotoChecker {
         connectTimeoutMs: Int,
         responseTimeoutMs: Int
     ): CheckResult {
-        // Fast path: 1 DC + 1 mode (как mtproxychecker --fast)
-        // Раньше 3 DC × 3 mode = до 9 таймаутов на мёртвый прокси.
-        val mode = if (secret.isFakeTls) Mode.FAKETLS else Mode.SECURE
-        val dcId = 2
-        val started = System.currentTimeMillis()
+        return measure(ParsedProxy(host, port, secret), connectTimeoutMs, responseTimeoutMs, false)
+    }
 
+    // Called on Dispatchers.IO. Closing the socket interrupts a pending connect or read.
+    suspend fun measurePublic(proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean): CheckResult =
+        TimeoutRecovery.probe(connectMs, responseMs) { connect, read ->
+            suspendCancellableCoroutine { continuation ->
+                continuation.resume(measure(proxy, connect, read, tcpOnly, publicOnly = true) { socket ->
+                    continuation.invokeOnCancellation { runCatching { socket.close() } }
+                })
+            }
+        }
+
+    internal fun measure(
+        proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean,
+        publicOnly: Boolean = false, onSocket: (Socket) -> Unit = {}
+    ): CheckResult {
+        val mode = when {
+            proxy.secret.isFakeTls -> Mode.FAKETLS
+            proxy.secret.plain -> Mode.ABRIDGED
+            else -> Mode.SECURE
+        }
+        var tcp: Int? = null
         return try {
-            val rtt = checkOnce(
-                host, port, secret, mode, dcId,
-                connectTimeoutMs, responseTimeoutMs
-            )
-            CheckResult(true, rtt)
+            val elapsed = checkOnce(proxy.host, proxy.port, proxy.secret, mode, 2,
+                connectMs, responseMs, tcpOnly, publicOnly, onSocket) { tcp = it }
+            CheckResult(true, elapsed, tcpMs = tcp, transport = mode.takeUnless { tcpOnly })
         } catch (e: Exception) {
-            val elapsed = (System.currentTimeMillis() - started).toInt()
-            CheckResult(false, elapsed.coerceAtLeast(-1), e.message ?: "unavailable")
+            CheckResult(false, -1, e.message ?: "unavailable", tcp, mode.takeUnless { tcpOnly },
+                timedOut = e is java.net.SocketTimeoutException,
+                networkUnavailable = e is java.net.UnknownHostException || e is java.net.NoRouteToHostException)
         }
     }
 
@@ -88,16 +116,30 @@ object MtprotoChecker {
         mode: Mode,
         dcId: Int,
         connectTimeoutMs: Int,
-        responseTimeoutMs: Int
+        responseTimeoutMs: Int,
+        tcpOnly: Boolean,
+        publicOnly: Boolean,
+        onSocket: (Socket) -> Unit,
+        onConnect: (Int) -> Unit
     ): Int {
-        val start = System.currentTimeMillis()
+        val address = InetSocketAddress(host, port)
+        if (publicOnly) {
+            val resolved = address.address ?: throw java.net.UnknownHostException(host)
+            require(!SafeUrlPolicy.isBlockedAddress(resolved)) { "non_public_address" }
+        }
+        val start = System.nanoTime()
+        fun elapsed() = ((System.nanoTime() - start) / 1_000_000).toInt().coerceAtLeast(1)
         val socket = Socket()
         try {
+            onSocket(socket)
             socket.tcpNoDelay = true
             // Короткий TCP: если порт мёртв — сразу out
-            val tcpTimeout = connectTimeoutMs.coerceIn(600, 2500)
-            socket.connect(InetSocketAddress(host, port), tcpTimeout)
-            socket.soTimeout = responseTimeoutMs.coerceIn(800, 3500)
+            val tcpTimeout = connectTimeoutMs.coerceIn(600, TimeoutRecovery.RETRY_MS)
+            socket.connect(address, tcpTimeout)
+            val tcp = elapsed()
+            onConnect(tcp)
+            if (tcpOnly) return tcp
+            socket.soTimeout = responseTimeoutMs.coerceIn(800, TimeoutRecovery.RETRY_MS)
 
             val transport: Transport = if (mode == Mode.FAKETLS) {
                 FakeTlsTransport(socket, secret.raw, secret.domain).also { it.handshake() }
@@ -116,7 +158,7 @@ object MtprotoChecker {
             val frame = readFrame(transport, dec, inner)
             parseResPq(frame, nonce)
 
-            return (System.currentTimeMillis() - start).toInt().coerceAtLeast(1)
+            return elapsed()
         } finally {
             try {
                 socket.close()
@@ -165,7 +207,8 @@ object MtprotoChecker {
 
         // hex path
         try {
-            if (lower.all { it in "0123456789abcdef" }) {
+            if (lower.length >= 32 && lower.all { it in "0123456789abcdef" }) {
+                if (lower.length == 32) return SecretInfo(lower.hexToBytes(), false, plain = true)
                 if (lower.startsWith("ee")) {
                     if (lower.length < 34) return null
                     val raw = lower.substring(2, 34).hexToBytes()
@@ -193,11 +236,9 @@ object MtprotoChecker {
 
         // base64 / base64url
         return try {
-            val b64 = s.replace('-', '+').replace('_', '/')
-            val pad = "=".repeat((4 - b64.length % 4) % 4)
-            val raw = android.util.Base64.decode(b64 + pad, android.util.Base64.DEFAULT)
+            val raw = ProxyParser.decodeBase64Flexible(s) ?: return null
             when {
-                raw.size == 16 -> SecretInfo(raw, false)
+                raw.size == 16 -> SecretInfo(raw, false, plain = true)
                 raw.size >= 17 && raw[0] == 0xDD.toByte() ->
                     SecretInfo(raw.copyOfRange(1, 17), false)
                 raw.size >= 17 && raw[0] == 0xEE.toByte() -> {

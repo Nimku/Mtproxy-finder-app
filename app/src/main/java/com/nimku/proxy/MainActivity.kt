@@ -169,6 +169,12 @@ class MainActivity : AppCompatActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun HomeScreen() {
+        val lab = androidx.lifecycle.viewmodel.compose.viewModel<ScanLabModel>()
+        val showLab = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (showLab.value) {
+            ScanLab(lab) { lab.stop(); showLab.value = false }
+            return
+        }
         val profileSettings =
             ScanPreferences.apply(ProfileSettings.forMode(selectedProfile, this), scanConfiguration)
         Scaffold(
@@ -237,6 +243,16 @@ class MainActivity : AppCompatActivity() {
                         profile = profileSettings.label,
                         onScan = { startScan(MODE_MEGA, getString(R.string.home_mega_scan)) },
                     )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { showLab.value = true; lab.scan(quick = true) }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.lab_quick))
+                        }
+                        OutlinedButton(onClick = { showLab.value = true }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.lab_title))
+                        }
+                    }
                 }
                 item { QuickLanguageRow() }
                 item { ScanControlsCard() }
@@ -869,12 +885,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.home_empty_saved, Toast.LENGTH_SHORT).show()
             return
         }
-        startActivity(
-            Intent(this, ProxyListActivity::class.java).apply {
-                putExtra(EXTRA_PROXIES, ArrayList(list))
-                putExtra(EXTRA_SOURCE_NAME, title)
-            }
-        )
+        showResults(list, title)
     }
 
     private fun openFavorites() {
@@ -883,17 +894,8 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.home_empty_favorites, Toast.LENGTH_SHORT).show()
             return
         }
-        startActivity(
-            Intent(this, ProxyListActivity::class.java).apply {
-                putExtra(
-                    EXTRA_PROXIES,
-                    ArrayList(
-                        urls.map { ProxyWithPing(it, 0, getString(R.string.home_favorites)) }
-                    ),
-                )
-                putExtra(EXTRA_SOURCE_NAME, getString(R.string.home_favorites))
-            }
-        )
+        val title = getString(R.string.home_favorites)
+        showResults(urls.map { ProxyWithPing(it, 0, title) }, title)
     }
 
     private fun startCheckFileActivity(uri: Uri) {
@@ -959,7 +961,6 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_SOURCE_ID = "source_id"
         const val EXTRA_URL_PREFIX = "url_prefix"
         const val EXTRA_FILE_URI = "file_uri"
-        const val EXTRA_PROXIES = "proxies_list"
         const val EXTRA_MODE = "scan_mode"
         const val EXTRA_PROFILE = "profile_mode"
         const val EXTRA_CHECK_UPDATES = "check_updates"

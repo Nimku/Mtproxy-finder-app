@@ -239,11 +239,13 @@ class CheckFileActivity : AppCompatActivity() {
                         message = getString(R.string.file_profile, settings.label),
                         total = prepared.size,
                     )
+                    val uncertain = java.util.concurrent.atomic.AtomicBoolean(false)
                     val checked =
                         ProxyManager.checkProxiesPingParallel(
                             prepared,
                             settings,
                             settings.label,
+                            onChecked = { if (it.inconclusive) uncertain.set(true) },
                             onProgress = { processed, total, working ->
                                 updateState(
                                     processed = processed,
@@ -262,7 +264,8 @@ class CheckFileActivity : AppCompatActivity() {
                     }
                     updateState(
                         title =
-                            if (checked.isEmpty()) getString(R.string.file_none_working_title)
+                            if (checked.isEmpty() && uncertain.get()) getString(R.string.scan_inconclusive)
+                            else if (checked.isEmpty()) getString(R.string.file_none_working_title)
                             else getString(R.string.file_complete_title),
                         message =
                             if (checked.isEmpty()) getString(R.string.file_try_other)
@@ -271,7 +274,7 @@ class CheckFileActivity : AppCompatActivity() {
                         total = prepared.size,
                         progress = 1f,
                         results = checked,
-                        error = checked.isEmpty(),
+                        error = checked.isEmpty() && !uncertain.get(),
                         finished = true,
                     )
                 } catch (_: CancellationException) {
@@ -319,18 +322,8 @@ class CheckFileActivity : AppCompatActivity() {
     }
 
     private fun openResults() {
-        startActivity(
-            Intent(this, ProxyListActivity::class.java).apply {
-                putExtra(MainActivity.EXTRA_PROXIES, ArrayList(state.results))
-                putExtra(
-                    MainActivity.EXTRA_SOURCE_NAME,
-                    getString(
-                        R.string.file_from_source,
-                        ProfileSettings.forMode(profileMode, this@CheckFileActivity).label,
-                    ),
-                )
-            }
-        )
+        showResults(state.results, getString(R.string.file_from_source,
+            ProfileSettings.forMode(profileMode, this).label))
     }
 
     private fun cancelOrClose() {
