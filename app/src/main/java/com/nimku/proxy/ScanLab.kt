@@ -109,8 +109,12 @@ fun ScanLab(model: ScanLabModel, back: () -> Unit) {
                             if (row.probe != Probe.MTPROTO) Text("TCP  " + (result.tcpMs?.let { "$it ms" } ?: "—"))
                             if (row.probe != Probe.TCP) Text("MTProto  " +
                                 (if (result.ok) "${result.rttMs} ms" else "—") + "  " + result.transport?.name.orEmpty())
-                            if (!result.ok) Text(stringResource(R.string.lab_failed), color = MaterialTheme.colorScheme.error)
-                            else if (row.probe == Probe.TCP) Text(stringResource(R.string.lab_unverified))
+                            when {
+                                result.timedOut -> Text(stringResource(R.string.lab_timeout))
+                                !result.ok -> Text(stringResource(R.string.lab_failed), color = MaterialTheme.colorScheme.error)
+                                result.retried -> Text(stringResource(R.string.lab_recovered))
+                            }
+                            if (result.ok && row.probe == Probe.TCP) Text(stringResource(R.string.lab_unverified))
                         }
                         if (result.ok) TextButton(onClick = {
                             try {

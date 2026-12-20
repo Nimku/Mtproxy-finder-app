@@ -173,7 +173,8 @@ class ProxyLoadingActivity : AppCompatActivity() {
                             )
                             Text(
                                 stringResource(
-                                    if (uiState.finished) R.string.scan_none_found
+                                    if (uiState.inconclusive) R.string.scan_try_again
+                                    else if (uiState.finished) R.string.scan_none_found
                                     else R.string.scan_results_here
                                 )
                             )
@@ -322,7 +323,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                                 result.proxies
                             }
                         }
-                    if (raw.isEmpty()) {
+                    if (raw.isEmpty() && priorityResults.isEmpty() && observations.none { it.timedOut }) {
                         updateState(
                             error = getString(R.string.scan_no_addresses),
                             finished = true,
@@ -332,7 +333,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     if (!isActive) return@launch
 
                     val priorityKeys =
-                        priorityResults.map { ProxyManager.normalizeProxyKey(it.url) }.toSet()
+                        observations.map { ProxyManager.normalizeProxyKey(it.url) }.toSet()
                     val prepared =
                         ProxyManager.prepareForProfile(raw, settings)
                             .filterNot { ProxyManager.normalizeProxyKey(it) in priorityKeys }
@@ -366,6 +367,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                         )
                     InsightsStore.record(this@ProxyLoadingActivity, observations, sourceHits)
                     val allWorking = priorityResults + working
+                    val uncertain = allWorking.isEmpty() && observations.any { it.timedOut }
                     if (allWorking.isNotEmpty()) {
                         val effective =
                             if (settings.mode == NetworkProfileMode.MOBILE)
@@ -380,12 +382,14 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     allWorking.forEach(::addLiveResult)
                     updateState(
                         message =
-                            if (allWorking.isEmpty()) getString(R.string.scan_no_available)
+                            if (uncertain) getString(R.string.scan_inconclusive)
+                            else if (allWorking.isEmpty()) getString(R.string.scan_no_available)
                             else getString(R.string.scan_done_available, allWorking.size),
                         phase = getString(R.string.scan_completed),
                         progress = 1f,
                         finished = true,
-                        error = if (allWorking.isEmpty()) getString(R.string.scan_try_again) else null,
+                        inconclusive = uncertain,
+                        error = if (allWorking.isEmpty() && !uncertain) getString(R.string.scan_try_again) else null,
                     )
                 } catch (_: CancellationException) {
                     updateState(
@@ -411,6 +415,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
         progress: Float = uiState.progress,
         finished: Boolean = uiState.finished,
         error: String? = uiState.error,
+        inconclusive: Boolean = false,
     ) {
         runOnUiThread {
             uiState =
@@ -422,6 +427,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
                     progress = progress.coerceIn(0f, 1f),
                     finished = finished,
                     error = error,
+                    inconclusive = inconclusive,
                 )
         }
     }
@@ -485,6 +491,7 @@ class ProxyLoadingActivity : AppCompatActivity() {
         val found: List<ProxyWithPing> = emptyList(),
         val finished: Boolean = false,
         val error: String? = null,
+        val inconclusive: Boolean = false,
     )
 }
 

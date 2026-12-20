@@ -20,4 +20,7 @@
     <string name="lab_error">اسکن قطع شد. دوباره تلاش کنید.</string>
     <string name="lab_no_app">برنامهٔ سازگار نصب نشده است.</string>
     <string name="lab_copy_failed">کپی انجام نشد. تعداد کمتری لینک انتخاب کنید.</string>
+    <string name="lab_timeout">پس از دو تلاش پاسخی نرسید. وضعیت نامشخص است.</string>
+    <string name="lab_recovered">در تلاش دوم پاسخ داد</string>
+    <string name="scan_inconclusive">برخی پروکسی‌ها پس از دو تلاش پاسخی ندادند. وضعیت آن‌ها نامشخص است.</string>
 </resources>

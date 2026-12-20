@@ -282,9 +282,8 @@ object ProxyManager {
      * source ([Constants.PRIORITY_SOURCE_ID]) in their original order, and returns only the ones
      * that pass — in that same relative order (a failing entry is skipped, never shown).
      *
-     * Checks run concurrently for speed, but results are only reported (via [onFound]) once every
-     * earlier-ranked candidate has been resolved, so a proxy at rank 5 never appears before rank 2
-     * even if it happens to answer faster.
+     * Report each successful check immediately so a retry never hides faster results.
+     * The UI sorts by priorityRank and the returned list retains source order.
      */
     suspend fun checkPriorityDubblebyte(
         settings: ProfileSettings,
@@ -313,7 +312,7 @@ object ProxyManager {
             val responseMs = (settings.connectTimeoutMs + 600).coerceIn(1100, 2400)
             val semaphore = Semaphore(candidates.size.coerceIn(1, 10))
 
-            val deferreds = coroutineScope {
+            coroutineScope {
                 candidates.mapIndexed { index, url ->
                     async {
                         semaphore.withPermit {
@@ -325,10 +324,8 @@ object ProxyManager {
                                 } catch (_: Exception) {
                                     MtprotoChecker.CheckResult(false, -1, "error")
                                 }
-                            onChecked(ProxyObservation(url = url, ok = result.ok, pingMs = result.rttMs))
-                            if (result.ok &&
-                                result.rttMs in 1 until settings.maxPingMs.coerceAtLeast(5000)
-                            ) {
+                            onChecked(ProxyObservation(url, result.ok, result.rttMs, result.timedOut))
+                            if (result.ok && result.rttMs > 0) {
                                 ProxyWithPing(
                                     url = url,
                                     pingMs = result.rttMs,
@@ -336,22 +333,12 @@ object ProxyManager {
                                     status = ProxyStatus.AVAILABLE,
                                     statusText = "Доступен",
                                     priorityRank = index,
-                                )
+                                ).also { item -> withContext(Dispatchers.Main) { onFound(item) } }
                             } else null
                         }
                     }
-                }
+                }.awaitAll().filterNotNull()
             }
-
-            val ranked = mutableListOf<ProxyWithPing>()
-            for (deferred in deferreds) {
-                val item = deferred.await()
-                if (item != null) {
-                    ranked += item
-                    withContext(Dispatchers.Main) { onFound(item) }
-                }
-            }
-            ranked
         }
 
     /**
@@ -388,6 +375,7 @@ object ProxyManager {
                                 if (index >= total) break
                                 val proxyUrl = proxies[index]
 
+                                var timedOut = false
                                 val item =
                                     if (proxyUrl.contains("socks?", ignoreCase = true)) {
                                         null
@@ -404,11 +392,8 @@ object ProxyManager {
                                             } catch (_: Exception) {
                                                 MtprotoChecker.CheckResult(false, -1, "error")
                                             }
-                                        if (
-                                            result.ok &&
-                                                result.rttMs in
-                                                    1 until settings.maxPingMs.coerceAtLeast(5000)
-                                        ) {
+                                        timedOut = result.timedOut
+                                        if (result.ok && result.rttMs > 0) {
                                             ProxyWithPing(
                                                 url = proxyUrl,
                                                 pingMs = result.rttMs,
@@ -431,6 +416,7 @@ object ProxyManager {
                                         url = proxyUrl,
                                         ok = item != null,
                                         pingMs = item?.pingMs ?: -1,
+                                        timedOut = timedOut,
                                     )
                                 )
                                 if (item != null || processedCount == total || processedCount % 8 == 0) {

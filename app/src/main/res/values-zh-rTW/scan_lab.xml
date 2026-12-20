@@ -20,4 +20,7 @@
     <string name="lab_error">掃描中斷，請重試。</string>
     <string name="lab_no_app">沒有相容應用</string>
     <string name="lab_copy_failed">複製失敗，請減少選取的連結。</string>
+    <string name="lab_timeout">兩次嘗試均逾時，狀態未知。</string>
+    <string name="lab_recovered">重試後收到回應</string>
+    <string name="scan_inconclusive">部分代理兩次測試逾時，可用性未知。</string>
 </resources>

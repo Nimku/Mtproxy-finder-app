@@ -5,7 +5,9 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class ProxyObservation(val url: String, val ok: Boolean, val pingMs: Int)
+data class ProxyObservation(val url: String, val ok: Boolean, val pingMs: Int, val timedOut: Boolean = false) {
+    val confirmedFailure: Boolean get() = !ok && !timedOut
+}
 
 data class ProxyInsight(
     val url: String,
@@ -33,7 +35,7 @@ object InsightsStore {
         now: Long = System.currentTimeMillis(),
     ) {
         val proxies = loadProxyInsights(context).associateByTo(linkedMapOf(), ProxyInsight::url)
-        observations.distinctBy(ProxyObservation::url).forEach { observation ->
+        observations.filterNot { it.timedOut }.distinctBy(ProxyObservation::url).forEach { observation ->
             val old = proxies[observation.url]
             proxies[observation.url] =
                 ProxyInsight(

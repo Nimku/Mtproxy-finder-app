@@ -55,12 +55,14 @@ object MtprotoChecker {
         val rttMs: Int,
         val error: String? = null,
         val tcpMs: Int? = null,
-        val transport: Mode? = null
+        val transport: Mode? = null,
+        val timedOut: Boolean = false,
+        val retried: Boolean = false
     )
 
-    fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
+    suspend fun checkUrl(url: String, connectTimeoutMs: Int, responseTimeoutMs: Int): CheckResult {
         val parsed = parseProxy(url) ?: return CheckResult(false, -1, "bad_url")
-        return measure(parsed, connectTimeoutMs, responseTimeoutMs, tcpOnly = false, publicOnly = true)
+        return measurePublic(parsed, connectTimeoutMs, responseTimeoutMs, tcpOnly = false)
     }
 
     fun check(
@@ -75,10 +77,12 @@ object MtprotoChecker {
 
     // Called on Dispatchers.IO. Closing the socket interrupts a pending connect or read.
     suspend fun measurePublic(proxy: ParsedProxy, connectMs: Int, responseMs: Int, tcpOnly: Boolean): CheckResult =
-        suspendCancellableCoroutine { continuation ->
-            continuation.resume(measure(proxy, connectMs, responseMs, tcpOnly, publicOnly = true) { socket ->
-                continuation.invokeOnCancellation { runCatching { socket.close() } }
-            })
+        TimeoutRecovery.probe(connectMs, responseMs) { connect, read ->
+            suspendCancellableCoroutine { continuation ->
+                continuation.resume(measure(proxy, connect, read, tcpOnly, publicOnly = true) { socket ->
+                    continuation.invokeOnCancellation { runCatching { socket.close() } }
+                })
+            }
         }
 
     internal fun measure(
@@ -96,7 +100,8 @@ object MtprotoChecker {
                 connectMs, responseMs, tcpOnly, publicOnly, onSocket) { tcp = it }
             CheckResult(true, elapsed, tcpMs = tcp, transport = mode.takeUnless { tcpOnly })
         } catch (e: Exception) {
-            CheckResult(false, -1, e.message ?: "unavailable", tcp, mode.takeUnless { tcpOnly })
+            CheckResult(false, -1, e.message ?: "unavailable", tcp, mode.takeUnless { tcpOnly },
+                timedOut = e is java.net.SocketTimeoutException)
         }
     }
 
@@ -125,12 +130,12 @@ object MtprotoChecker {
             onSocket(socket)
             socket.tcpNoDelay = true
             // Короткий TCP: если порт мёртв — сразу out
-            val tcpTimeout = connectTimeoutMs.coerceIn(600, 2500)
+            val tcpTimeout = connectTimeoutMs.coerceIn(600, TimeoutRecovery.RETRY_MS)
             socket.connect(address, tcpTimeout)
             val tcp = elapsed()
             onConnect(tcp)
             if (tcpOnly) return tcp
-            socket.soTimeout = responseTimeoutMs.coerceIn(800, 3500)
+            socket.soTimeout = responseTimeoutMs.coerceIn(800, TimeoutRecovery.RETRY_MS)
 
             val transport: Transport = if (mode == Mode.FAKETLS) {
                 FakeTlsTransport(socket, secret.raw, secret.domain).also { it.handshake() }

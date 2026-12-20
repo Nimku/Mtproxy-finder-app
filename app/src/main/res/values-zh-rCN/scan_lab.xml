@@ -20,4 +20,7 @@
     <string name="lab_error">扫描中断，请重试。</string>
     <string name="lab_no_app">没有兼容应用</string>
     <string name="lab_copy_failed">复制失败，请减少选择的链接。</string>
+    <string name="lab_timeout">两次尝试均超时，状态未知。</string>
+    <string name="lab_recovered">重试后收到响应</string>
+    <string name="scan_inconclusive">部分代理两次测试超时，可用性未知。</string>
 </resources>

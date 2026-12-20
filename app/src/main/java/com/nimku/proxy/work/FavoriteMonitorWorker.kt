@@ -51,9 +51,11 @@ class FavoriteMonitorWorker(context: Context, params: WorkerParameters) : Corout
                 onChecked = observations::add,
             )
             InsightsStore.record(applicationContext, observations)
-            val failed = observations.count { !it.ok }
+            val failed = observations.count { it.confirmedFailure }
             if (failed > 0) notifyFailed(failed, favorites.size)
             Result.success()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             Result.retry()
         }

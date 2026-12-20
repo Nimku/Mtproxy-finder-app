@@ -20,4 +20,7 @@
     <string name="lab_error">Scan interrupted. Try again.</string>
     <string name="lab_no_app">No compatible app installed.</string>
     <string name="lab_copy_failed">Could not copy the selection. Try fewer links.</string>
+    <string name="lab_timeout">No response after two attempts. Status unknown.</string>
+    <string name="lab_recovered">Responded on retry</string>
+    <string name="scan_inconclusive">Some checks timed out twice. Availability is uncertain.</string>
 </resources>

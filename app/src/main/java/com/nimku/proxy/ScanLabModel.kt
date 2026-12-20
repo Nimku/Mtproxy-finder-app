@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlin.coroutines.resume
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,7 +36,7 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dropFailed() {
         if (busy) return
-        rows.removeAll { !it.result.ok }
+        rows.removeAll { !it.result.ok && !it.result.timedOut }
         val retained = rows.mapTo(hashSetOf()) { it.link }
         selected.keys.toList().filterNot { it in retained }.forEach { selected.remove(it) }
     }
@@ -105,24 +106,31 @@ class ScanLabModel(private val app: Application) : AndroidViewModel(app) {
                 var latency: Int? = null
                 var failures = false
                 val replacements = if (retry) rows.withIndex().associate { it.value.link to it.index } else emptyMap()
+                // Refill free slots immediately, even while other sockets are retrying.
+                val completed = Channel<Measurement>(32)
+                var submitted = 0
+                val samples = ArrayDeque<Int?>()
                 while (done < total) {
                     ensureActive()
                     val settings = ScanPolicy.choose(cores, low, mobile, latency, failures)
-                    val chunk = links.subList(done, minOf(total, done + settings.workers))
-                    val batch = chunk.map { url ->
-                        async(Dispatchers.IO) {
+                    while (submitted < total && submitted - done < settings.workers) {
+                        val url = links[submitted++]
+                        launch(Dispatchers.IO) {
                             val parsed = MtprotoChecker.parseProxy(url)
                             val result = if (parsed == null) MtprotoChecker.CheckResult(false, -1, "bad_url")
                                 else MtprotoChecker.measurePublic(parsed, settings.connectMs, settings.responseMs, mode == Probe.TCP)
-                            Measurement(url, mode, result)
+                            completed.send(Measurement(url, mode, result))
                         }
-                    }.awaitAll()
-                    val times = batch.mapNotNull { it.result.tcpMs }.sorted()
-                    failures = times.size * 2 < batch.size
+                    }
+                    val row = completed.receive()
+                    samples.addLast(row.result.tcpMs)
+                    if (samples.size > 32) samples.removeFirst()
+                    val times = samples.filterNotNull().sorted()
+                    failures = times.size * 2 < samples.size
                     latency = times.getOrNull(times.size / 2) ?: latency
-                    if (retry) batch.forEach { rows[replacements.getValue(it.link)] = it }
-                    else rows.addAll(batch)
-                    done += batch.size
+                    if (retry) rows[replacements.getValue(row.link)] = row
+                    else rows.add(row)
+                    done++
                 }
                 val snapshot = rows.toList()
                 val sorted = withContext(Dispatchers.Default) {

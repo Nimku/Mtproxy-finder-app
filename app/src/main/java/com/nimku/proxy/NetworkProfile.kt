@@ -22,7 +22,6 @@ data class ProfileSettings(
     /** Параллельных MTProto-проверок */
     val batchSize: Int,
     val connectTimeoutMs: Int,
-    val maxPingMs: Int,
     val maxToCheck: Int,
     /** Остановить скан, когда нашли столько рабочих (0 = без лимита) */
     val stopWhenFound: Int = 0,
@@ -41,7 +40,6 @@ data class ProfileSettings(
                         label = context?.getString(R.string.profile_mobile) ?: "LTE / mobile",
                         batchSize = 64, // параллельных проверок
                         connectTimeoutMs = 1200, // TCP
-                        maxPingMs = 6000,
                         maxToCheck = MAX_SCAN_PROXIES,
                         stopWhenFound = 0,
                     )
@@ -51,7 +49,6 @@ data class ProfileSettings(
                         label = context?.getString(R.string.profile_wifi) ?: "Wi-Fi",
                         batchSize = 80,
                         connectTimeoutMs = 1300,
-                        maxPingMs = 8000,
                         maxToCheck = MAX_SCAN_PROXIES,
                         stopWhenFound = 0,
                     )
